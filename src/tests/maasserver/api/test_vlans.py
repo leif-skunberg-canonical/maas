@@ -13,6 +13,7 @@ import pytest
 
 from maasserver.models import Space, VLAN
 from maasserver.models.signals import vlan as vlan_signals_module
+from maasserver.models.vlan import DEFAULT_VLAN_NAME
 from maasserver.testing.factory import factory, RANDOM
 from maasserver.utils.orm import post_commit_hooks, reload_object
 from maastesting.querycounter import CountQueries
@@ -273,6 +274,15 @@ class TestVlanAPI:
             "space": "undefined",
             "resource_uri": f"/MAAS/api/2.0/vlans/{vlan.id}/",
         }
+
+    def test_read_default_vlan_returns_its_name(self):
+        default_vlan = factory.make_Fabric().get_default_vlan()
+        response = self.client.get(get_vlan_uri(default_vlan))
+        assert http.client.OK == response.status_code, response.content
+        assert (DEFAULT_VLAN_NAME, 0) == (
+            response.json()["name"],
+            response.json()["vid"],
+        )
 
     def test_read_with_space(self):
         space = factory.make_Space(name="my-space")

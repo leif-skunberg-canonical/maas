@@ -118,8 +118,8 @@ class RackControllerHandler(NodeHandler, PowerMixin):
 
         @error (http-status-code) "400" 400
         @error (content) "cannot-delete" Unable to delete 'maas-run'; it is
-        currently set as a primary rack controller on VLANs fabric-0.untagged
-        and no other rack controller can provide DHCP.
+        currently set as a primary rack controller on VLANs
+        fabric-0.Default VLAN and no other rack controller can provide DHCP.
         """
         rack = get_object_or_404(self.model, system_id=system_id)
         rack.as_self().delete(

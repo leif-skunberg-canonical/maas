@@ -226,10 +226,7 @@ class VLAN(CleanSave, TimestampedModel):
 
     def get_name(self):
         """Return the name of the VLAN if set; otherwise, return `None`."""
-        if self.is_fabric_default():
-            return "untagged"
-        else:
-            return self.name
+        return self.name
 
     def manage_connected_interfaces(self):
         """Deal with connected interfaces:

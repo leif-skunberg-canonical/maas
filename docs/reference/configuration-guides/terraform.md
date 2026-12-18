@@ -26,13 +26,13 @@ provider "maas" {
   api_key = "<api-key>"
 }
 
-# Create a fabric. MAAS automatically adds an untagged VLAN (VID 0) to it.
+# Create a fabric. MAAS automatically adds a default VLAN (VID 0) to it.
 resource "maas_fabric" "demo" {
   name = "demo-fabric"
 }
 
-# Data source: look up the untagged VLAN that MAAS created on the new fabric.
-data "maas_vlan" "untagged" {
+# Data source: look up the default VLAN that MAAS created on the new fabric.
+data "maas_vlan" "default" {
   fabric = maas_fabric.demo.id
   vlan   = 0
 }
@@ -42,7 +42,7 @@ resource "maas_subnet" "demo" {
   name       = "demo-subnet"
   cidr       = "10.90.0.0/24"
   fabric     = maas_fabric.demo.id
-  vlan       = data.maas_vlan.untagged.vlan
+  vlan       = data.maas_vlan.default.vlan
   gateway_ip = "10.90.0.1"
 }
 

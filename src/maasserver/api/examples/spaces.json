@@ -16,7 +16,7 @@
             "secondary_rack": "76y7pg",
             "space": "management",
             "fabric": "fabric-1",
-            "name": "untagged",
+            "name": "Default VLAN",
             "resource_uri": "/MAAS/api/2.0/vlans/5003/"
           },
           "cidr": "192.168.122.0/24",
@@ -45,7 +45,7 @@
             "secondary_rack": "76y7pg",
             "space": "management",
             "fabric": "fabric-1",
-            "name": "untagged",
+            "name": "Default VLAN",
             "resource_uri": "/MAAS/api/2.0/vlans/5003/"
           },
           "cidr": "172.16.2.0/24",
@@ -78,7 +78,7 @@
             "secondary_rack": "76y7pg",
             "space": "management",
             "fabric": "fabric-0",
-            "name": "untagged",
+            "name": "Default VLAN",
             "resource_uri": "/MAAS/api/2.0/vlans/5001/"
           },
           "cidr": "172.16.99.0/24",
@@ -107,7 +107,7 @@
             "secondary_rack": "76y7pg",
             "space": "management",
             "fabric": "fabric-0",
-            "name": "untagged",
+            "name": "Default VLAN",
             "resource_uri": "/MAAS/api/2.0/vlans/5001/"
           },
           "cidr": "172.16.1.0/24",
@@ -139,7 +139,7 @@
           "secondary_rack": "76y7pg",
           "space": "management",
           "fabric": "fabric-1",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5003/"
         },
         {
@@ -154,7 +154,7 @@
           "secondary_rack": "76y7pg",
           "space": "management",
           "fabric": "fabric-0",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5001/"
         }
       ],
@@ -330,7 +330,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-12",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5016/"
         },
         {
@@ -345,7 +345,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-11",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5015/"
         },
         {
@@ -360,7 +360,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-10",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5014/"
         },
         {
@@ -375,7 +375,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-9",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5013/"
         },
         {
@@ -390,7 +390,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-8",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5012/"
         },
         {
@@ -405,7 +405,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-7",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5011/"
         },
         {
@@ -420,7 +420,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-6",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5010/"
         },
         {
@@ -435,7 +435,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-5",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5009/"
         },
         {
@@ -450,7 +450,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-4",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5008/"
         },
         {
@@ -465,7 +465,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-3",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5007/"
         },
         {
@@ -495,7 +495,7 @@
           "secondary_rack": null,
           "space": "undefined",
           "fabric": "fabric-2",
-          "name": "untagged",
+          "name": "Default VLAN",
           "resource_uri": "/MAAS/api/2.0/vlans/5005/"
         }
       ],

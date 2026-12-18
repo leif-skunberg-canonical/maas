@@ -13,7 +13,7 @@
         "space": "management",
         "fabric": "fabric-0",
         "id": 5001,
-        "name": "untagged",
+        "name": "Default VLAN",
         "primary_rack": "7xtf67",
         "resource_uri": "/MAAS/api/2.0/vlans/5001/"
       },
@@ -44,7 +44,7 @@
         "space": "management",
         "fabric": "fabric-1",
         "id": 5003,
-        "name": "untagged",
+        "name": "Default VLAN",
         "primary_rack": "7xtf67",
         "resource_uri": "/MAAS/api/2.0/vlans/5003/"
       },
@@ -175,7 +175,7 @@
         "space": "management",
         "fabric": "fabric-0",
         "id": 5001,
-        "name": "untagged",
+        "name": "Default VLAN",
         "primary_rack": "7xtf67",
         "resource_uri": "/MAAS/api/2.0/vlans/5001/"
       },
@@ -204,7 +204,7 @@
         "space": "management",
         "fabric": "fabric-0",
         "id": 5001,
-        "name": "untagged",
+        "name": "Default VLAN",
         "primary_rack": "7xtf67",
         "resource_uri": "/MAAS/api/2.0/vlans/5001/"
       },
@@ -234,7 +234,7 @@
       "space": "management",
       "fabric": "fabric-0",
       "id": 5001,
-      "name": "untagged",
+      "name": "Default VLAN",
       "primary_rack": "7xtf67",
       "resource_uri": "/MAAS/api/2.0/vlans/5001/"
     },
@@ -262,7 +262,7 @@
       "secondary_rack": "76y7pg",
       "id": 5001,
       "fabric": "fabric-0",
-      "name": "untagged",
+      "name": "Default VLAN",
       "space": "management",
       "primary_rack": "7xtf67",
       "resource_uri": "/MAAS/api/2.0/vlans/5001/"
@@ -292,7 +292,7 @@
       "id": 5001,
       "fabric": "fabric-0",
       "fabric_id": 0,
-      "name": "untagged",
+      "name": "Default VLAN",
       "space": "management",
       "resource_uri": "/MAAS/api/2.0/vlans/5001/"
     },

@@ -95,8 +95,8 @@ class TestSubnetsAPI:
         with CountQueries() as counter:
             response = self.client.get(uri)
         # XXX: These should be the same.
-        assert base_count + 9 == counter.count
-        assert (base_count, counter.count) == (23, 32)
+        assert base_count + 7 == counter.count
+        assert (base_count, counter.count) == (21, 28)
 
         assert http.client.OK == response.status_code, response.content
         result_ids = [

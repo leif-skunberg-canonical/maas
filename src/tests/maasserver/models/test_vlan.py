@@ -10,7 +10,7 @@ import pytest
 from maasserver.enum import INTERFACE_TYPE
 from maasserver.models.interface import PhysicalInterface, VLANInterface
 from maasserver.models.notification import Notification
-from maasserver.models.vlan import VLAN
+from maasserver.models.vlan import DEFAULT_VLAN_NAME, VLAN
 from maasserver.testing.factory import factory
 from maasserver.utils.orm import post_commit_hooks, reload_object
 
@@ -27,6 +27,15 @@ class TestVLANManager:
             factory.make_VLAN()
         vid = vlan.vid
         assert list(VLAN.objects.filter_by_specifiers("%s" % vid)) == [vlan]
+
+    @pytest.mark.parametrize("specifier", ["untagged", "vid:untagged"])
+    def test_untagged_specifier_matches_vid_0(self, specifier):
+        default_vlan = factory.make_Fabric().get_default_vlan()
+        with post_commit_hooks:
+            tagged_vlan = factory.make_VLAN(fabric=default_vlan.fabric)
+        matches = VLAN.objects.filter_by_specifiers(specifier)
+        assert default_vlan in matches
+        assert tagged_vlan not in matches
 
     def test_default_specifier_matches_name(self):
         with post_commit_hooks:
@@ -121,9 +130,17 @@ class TestVLAN:
         assert vlan is not None
         assert vlan.primary_rack == rack
 
-    def test_get_name_for_default_vlan_is_untagged(self):
+    def test_get_name_for_default_vlan_is_its_name(self):
         fabric = factory.make_Fabric()
-        assert fabric.get_default_vlan().get_name() == "untagged"
+        assert fabric.get_default_vlan().get_name() == DEFAULT_VLAN_NAME
+
+    def test_get_name_for_renamed_and_renumbered_default_vlan(self):
+        default_vlan = factory.make_Fabric().get_default_vlan()
+        default_vlan.name = "native"
+        default_vlan.vid = 100
+        with post_commit_hooks:
+            default_vlan.save()
+        assert reload_object(default_vlan).get_name() == "native"
 
     def test_get_name_for_set_name(self):
         name = factory.make_name("name")
