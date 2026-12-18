@@ -109,8 +109,8 @@ class TestDNSUtilities(_PytestDBTestCase):
     def test_forward_domains_to_forwarded_zones(self):
         name1 = factory.make_name("domain")
         name2 = factory.make_name("other")
-        domain1 = factory.make_Domain(name=name1)
-        domain2 = factory.make_Domain(name=name2)
+        domain1 = factory.make_Domain(name=name1, authoritative=False)
+        domain2 = factory.make_Domain(name=name2, authoritative=False)
         ip1 = factory.make_ip_address()
         ip2 = factory.make_ip_address()
         fwd_srvr1 = factory.make_ForwardDNSServer(
@@ -129,6 +129,22 @@ class TestDNSUtilities(_PytestDBTestCase):
                 (name2, [(fwd_srvr2.ip_address, fwd_srvr2.port)]),
             ],
         )
+
+    def test_forward_domains_to_forwarded_zones_skips_authoritative(self):
+        maaslog = self.patch(dns_config_module, "maaslog")
+        authoritative = factory.make_Domain(authoritative=True)
+        forwarded = factory.make_Domain(authoritative=False)
+        fwd_srvr = factory.make_ForwardDNSServer(
+            domains=[authoritative, forwarded]
+        )
+        fwd_zones = forward_domains_to_forwarded_zones(
+            Domain.objects.get_forward_domains()
+        )
+        assert [
+            (forwarded.name, [(fwd_srvr.ip_address, fwd_srvr.port)])
+        ] == fwd_zones
+        maaslog.warning.assert_called_once()
+        assert authoritative.name in maaslog.warning.call_args.args[0]
 
 
 class _PytestDNSServer(_PytestDBTestCase):
@@ -307,6 +323,24 @@ class TestDNSConfigModifications(_PytestDNSServer):
 
         dns_update_all_zones(reload_timeout=RELOAD_TIMEOUT)
         self.assertDNSMatches(node.hostname, node.domain.name, static.ip)
+
+    def test_dns_update_all_zones_serves_authoritative_domain_with_forwarders(
+        self,
+    ):
+        self.patch(settings, "DNS_CONNECT", True)
+        authoritative = factory.make_Domain(authoritative=True)
+        forwarded = factory.make_Domain(authoritative=False)
+        factory.make_ForwardDNSServer(domains=[authoritative, forwarded])
+        node, static = self.create_node_with_static_ip(domain=authoritative)
+
+        _, reloaded, _ = dns_update_all_zones(reload_timeout=RELOAD_TIMEOUT)
+
+        assert reloaded
+        self.assertDNSMatches(node.hostname, authoritative.name, static.ip)
+        with open(compose_config_path(DNSConfig.target_file_name)) as fh:
+            named_conf = fh.read()
+        assert 1 == named_conf.count(f'zone "{authoritative.name}"')
+        assert 1 == named_conf.count(f'zone "{forwarded.name}"')
 
     def test_dns_update_all_zones_includes_internal_domain(self):
         self.patch(settings, "DNS_CONNECT", True)

@@ -5,11 +5,29 @@
 
 from django import forms
 from django.core.exceptions import ValidationError
+from formencode.validators import Invalid, StringBool
 
 from maasserver.fields import IPPortListFormField
 from maasserver.forms import APIEditMixin, MAASModelForm
 from maasserver.models.domain import Domain
 from maasserver.models.forwarddnsserver import ForwardDNSServer
+
+
+class StringBoolField(forms.NullBooleanField):
+    """Optional boolean accepting the spellings the MAAS API uses elsewhere.
+
+    Django's NullBooleanSelect widget maps "0", "1", "yes" and "no" to None,
+    which the form reads as "not supplied" and silently replaces with the
+    model default.
+    """
+
+    widget = forms.TextInput
+
+    def to_python(self, value):
+        try:
+            return StringBool(if_empty=None).to_python(value)
+        except Invalid as error:
+            raise ValidationError(str(error)) from error
 
 
 class DomainForm(MAASModelForm):
@@ -21,7 +39,7 @@ class DomainForm(MAASModelForm):
 
     ttl = forms.IntegerField(min_value=1, max_value=604800, required=False)
 
-    authoritative = forms.NullBooleanField(required=False)
+    authoritative = StringBoolField(required=False)
 
     forward_dns_servers = IPPortListFormField(default_port=53, required=False)
 

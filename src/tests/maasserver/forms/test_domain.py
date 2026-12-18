@@ -193,3 +193,70 @@ class TestDomainForm:
             }
         )
         assert form.is_valid(), form.errors
+
+    @pytest.mark.parametrize(
+        "value,expected",
+        [
+            ("true", True),
+            ("false", False),
+            ("1", True),
+            ("0", False),
+            ("yes", True),
+            ("no", False),
+            ("on", True),
+            ("off", False),
+            ("False", False),
+        ],
+    )
+    def test_create_accepts_api_boolean_spellings(self, value, expected):
+        form = DomainForm(
+            {"name": factory.make_name("domain"), "authoritative": value}
+        )
+        assert form.is_valid(), form.errors
+        with post_commit_hooks:
+            domain = form.save()
+        assert expected == reload_object(domain).authoritative
+
+    def test_authoritative_0_with_forward_dns_servers_is_valid(self):
+        forward_dns_server = factory.make_ip_address()
+        form = DomainForm(
+            {
+                "name": factory.make_name("domain"),
+                "authoritative": "0",
+                "forward_dns_servers": forward_dns_server,
+            }
+        )
+        assert form.is_valid(), form.errors
+        with post_commit_hooks:
+            domain = form.save()
+        assert domain.authoritative is False
+        assert [forward_dns_server] == [
+            fwd_dns_srvr.ip_address
+            for fwd_dns_srvr in domain.forward_dns_servers
+        ]
+
+    def test_rejects_unrecognised_authoritative_value(self):
+        form = DomainForm(
+            {"name": factory.make_name("domain"), "authoritative": "maybe"}
+        )
+        assert not form.is_valid()
+        assert "authoritative" in form.errors
+
+    def test_update_accepts_api_boolean_spelling(self):
+        domain = factory.make_Domain(authoritative=False)
+        form = DomainForm(instance=domain, data={"authoritative": "1"})
+        assert form.is_valid(), form.errors
+        with post_commit_hooks:
+            form.save()
+        assert reload_object(domain).authoritative is True
+
+    @pytest.mark.parametrize("authoritative", [True, False])
+    def test_update_with_empty_authoritative_keeps_current_value(
+        self, authoritative
+    ):
+        domain = factory.make_Domain(authoritative=authoritative)
+        form = DomainForm(instance=domain, data={"authoritative": ""})
+        assert form.is_valid(), form.errors
+        with post_commit_hooks:
+            form.save()
+        assert authoritative == reload_object(domain).authoritative

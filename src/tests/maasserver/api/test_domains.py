@@ -75,6 +75,26 @@ class TestDomainsAPI:
         response = self.client.post(uri, {"name": domain_name})
         assert http.client.FORBIDDEN == response.status_code, response.content
 
+    def test_create_non_authoritative_with_forward_dns_servers(self):
+        self.user.is_superuser = True
+        self.user.save()
+        forward_dns_server = factory.make_ipv4_address()
+        response = self.client.post(
+            get_domains_uri(),
+            {
+                "name": factory.make_name("domain"),
+                "authoritative": "0",
+                "forward_dns_servers": f"{forward_dns_server}:53",
+            },
+        )
+        assert http.client.OK == response.status_code, response.content
+        assert response.json()["authoritative"] is False
+        domain = Domain.objects.get(id=response.json()["id"])
+        assert [f"{forward_dns_server}:53"] == [
+            fwd_dns_srvr.ip_and_port
+            for fwd_dns_srvr in domain.forward_dns_servers
+        ]
+
     def test_create_requires_name(self):
         self.user.is_superuser = True
         self.user.save()

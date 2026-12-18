@@ -51,16 +51,28 @@ def dns_force_reload():
 
 def forward_domains_to_forwarded_zones(forward_domains):
     # converted to a list of tuple to keep model within maasserver code
-    return [
-        (
-            domain.name,
-            [
-                (fwd_dns_srvr.ip_address, fwd_dns_srvr.port)
-                for fwd_dns_srvr in domain.forward_dns_servers
-            ],
+    forwarded_zones = []
+    for domain in forward_domains:
+        if domain.authoritative:
+            # The domain is already served as a master zone. BIND refuses a
+            # second zone statement for the same name, and authoritative data
+            # takes precedence over forwarding (RFC 1034 section 4.3.2).
+            maaslog.warning(
+                f"Domain {domain.name} is authoritative but has forward DNS "
+                "servers; not forwarding it. Set it to non-authoritative to "
+                "forward it."
+            )
+            continue
+        forwarded_zones.append(
+            (
+                domain.name,
+                [
+                    (fwd_dns_srvr.ip_address, fwd_dns_srvr.port)
+                    for fwd_dns_srvr in domain.forward_dns_servers
+                ],
+            )
         )
-        for domain in forward_domains
-    ]
+    return forwarded_zones
 
 
 @PROMETHEUS_METRICS.record_call_latency(
