@@ -20,6 +20,7 @@ from maasserver.models.domain import DEFAULT_DOMAIN_NAME, Domain
 from maasserver.permissions import NodePermission
 from maasserver.sqlalchemy import service_layer
 from maasserver.testing.factory import factory
+from maasserver.utils.orm import reload_object
 
 
 @pytest.mark.usefixtures("maasdb", "maas_region_test", "factory")
@@ -380,6 +381,83 @@ class TestDomain:
         assert Counter([]) == Counter(
             DNSResource.objects.filter(name=c_name, domain=parent)
         )
+
+    def test_save_migrates_dnsresource_keeps_its_addresses(self):
+        parent = factory.make_Domain()
+        dnsrr = factory.make_DNSResource(
+            name="fail", domain=parent, ip_addresses=["10.0.0.1"]
+        )
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        dnsrr = DNSResource.objects.get(id=dnsrr.id)
+        assert (child, "@") == (dnsrr.domain, dnsrr.name)
+        assert ["10.0.0.1"] == dnsrr.get_addresses()
+
+    def test_rename_does_not_migrate_parent_dnsresource(self):
+        parent = factory.make_Domain()
+        vault = factory.make_DNSResource(name="vault", domain=parent)
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        child.name = f"vault.{parent.name}"
+        child.save()
+        vault = DNSResource.objects.get(id=vault.id)
+        assert (parent, "vault") == (vault.domain, vault.name)
+        assert not child.dnsresource_set.exists()
+
+    def test_save_without_rename_does_not_migrate_parent_dnsresource(self):
+        parent = factory.make_Domain()
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        late = factory.make_DNSResource(name="fail", domain=parent)
+        child.ttl = random.randint(1, 3600)
+        child.save()
+        late = DNSResource.objects.get(id=late.id)
+        assert (parent, "fail") == (late.domain, late.name)
+
+    def test_rename_rejected_when_parent_record_collides_with_apex(self):
+        parent = factory.make_Domain()
+        apex = factory.make_DNSResource(name="fail", domain=parent)
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        vault = factory.make_DNSResource(name="vault", domain=parent)
+        child.name = f"vault.{parent.name}"
+        with pytest.raises(ValidationError) as error:
+            child.save()
+        assert "name" in error.value.message_dict
+        assert f"fail.{parent.name}" == reload_object(child).name
+        apex = DNSResource.objects.get(id=apex.id)
+        vault = DNSResource.objects.get(id=vault.id)
+        assert (child.id, "@") == (apex.domain_id, apex.name)
+        assert (parent, "vault") == (vault.domain, vault.name)
+
+    def test_rename_rejected_when_own_record_collides_with_child_apex(self):
+        other = factory.make_Domain()
+        moving = factory.make_Domain()
+        record = factory.make_DNSResource(name="x", domain=moving)
+        target_name = factory.make_name("target")
+        child = factory.make_Domain(name=f"x.{target_name}.{other.name}")
+        factory.make_DNSResource(name="@", domain=child)
+        moving.name = f"{target_name}.{other.name}"
+        with pytest.raises(ValidationError) as error:
+            moving.save()
+        assert "name" in error.value.message_dict
+        assert moving.id == reload_object(record).domain_id
+
+    def test_rename_allowed_when_names_do_not_collide(self):
+        parent = factory.make_Domain()
+        factory.make_DNSResource(name="unrelated", domain=parent)
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        factory.make_DNSResource(name="@", domain=child)
+        factory.make_DNSResource(name="www", domain=child)
+        child.name = f"vault.{parent.name}"
+        child.save()
+        assert f"vault.{parent.name}" == reload_object(child).name
+
+    def test_save_without_rename_tolerates_existing_collision(self):
+        parent = factory.make_Domain()
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        factory.make_DNSResource(name="@", domain=child)
+        stale = factory.make_DNSResource(name="other", domain=parent)
+        DNSResource.objects.filter(id=stale.id).update(name="fail")
+        child.ttl = random.randint(1, 3600)
+        child.save()
+        assert child.ttl == reload_object(child).ttl
 
     def test_update_kms_srv_deletes_srv_records(self):
         domain = factory.make_Domain()

@@ -203,6 +203,67 @@ class TestDNSResource:
         ):
             dnsresource2.save(force_update=True)
 
+    def test_rejects_parent_label_when_child_domain_has_apex(self):
+        parent = factory.make_Domain()
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        factory.make_DNSResource(name="@", domain=child)
+        with pytest.raises(
+            ValidationError,
+            match=re.escape(
+                f"fail.{parent.name} already has a DNS resource in domain "
+                f"{child.name}."
+            ),
+        ):
+            factory.make_DNSResource(name="fail", domain=parent)
+
+    def test_rejects_apex_when_parent_has_label(self):
+        parent = factory.make_Domain()
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        factory.make_DNSResource(name="fail", domain=parent)
+        with pytest.raises(
+            ValidationError,
+            match=re.escape(
+                f"{child.name} already has a DNS resource in domain "
+                f"{parent.name}."
+            ),
+        ):
+            factory.make_DNSResource(name="@", domain=child)
+
+    def test_allows_parent_label_when_child_domain_has_no_apex(self):
+        parent = factory.make_Domain()
+        factory.make_Domain(name=f"fail.{parent.name}")
+        dnsresource = factory.make_DNSResource(name="fail", domain=parent)
+        assert parent == reload_object(dnsresource).domain
+
+    def test_rejects_rename_onto_existing_label(self):
+        domain = factory.make_Domain()
+        factory.make_DNSResource(name="taken", domain=domain)
+        dnsresource = factory.make_DNSResource(domain=domain)
+        dnsresource.name = "taken"
+        with pytest.raises(ValidationError):
+            dnsresource.save()
+
+    def test_rejects_move_onto_child_apex(self):
+        parent = factory.make_Domain()
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        factory.make_DNSResource(name="@", domain=child)
+        dnsresource = factory.make_DNSResource(domain=parent)
+        dnsresource.name = "fail"
+        with pytest.raises(ValidationError):
+            dnsresource.save()
+
+    def test_existing_collision_does_not_block_other_changes(self):
+        parent = factory.make_Domain()
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        apex = factory.make_DNSResource(name="@", domain=child)
+        stale = factory.make_DNSResource(domain=parent)
+        DNSResource.objects.filter(id=stale.id).update(name="fail")
+        for dnsresource in (reload_object(stale), reload_object(apex)):
+            dnsresource.address_ttl = 60
+            dnsresource.ip_addresses.add(factory.make_StaticIPAddress())
+            dnsresource.save()
+            assert 60 == reload_object(dnsresource).address_ttl
+
     def test_invalid_name_raises_exception(self):
         with pytest.raises(
             ValidationError,

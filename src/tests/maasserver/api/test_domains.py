@@ -200,6 +200,23 @@ class TestDomainAPI:
         assert new_ttl == domain.ttl
         assert new_auth == ret["authoritative"]
 
+    def test_update_rejects_rename_onto_parent_record(self):
+        self.user.is_superuser = True
+        self.user.save()
+        parent = factory.make_Domain()
+        factory.make_DNSResource(name="fail", domain=parent)
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        vault = factory.make_DNSResource(name="vault", domain=parent)
+        response = self.client.put(
+            get_domain_uri(child), {"name": f"vault.{parent.name}"}
+        )
+        assert http.client.BAD_REQUEST == response.status_code, (
+            response.content
+        )
+        assert "name" in response.json()
+        assert f"fail.{parent.name}" == reload_object(child).name
+        assert parent == reload_object(vault).domain
+
     def test_update_admin_only(self):
         domain = factory.make_Domain()
         new_name = factory.make_name("domain")

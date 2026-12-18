@@ -17,7 +17,10 @@ from maasservicelayer.db.repositories.dnsresources import (
     DNSResourceClauseFactory,
 )
 from maasservicelayer.db.repositories.domains import DomainsClauseFactory
-from maasservicelayer.exceptions.catalog import ValidationException
+from maasservicelayer.exceptions.catalog import (
+    AlreadyExistsException,
+    ValidationException,
+)
 from maasservicelayer.models.dnsresourcerecordsets import (
     DNSResourceTypeEnum,
     GenericDNSRecord,
@@ -415,3 +418,134 @@ class TestV3DNSResourceRecordSetsService:
             )
         )
         v3dnsrrsets_service._create_dnsdata_records_for_domain.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+class TestV3DNSResourceRecordSetsServiceFqdnConflicts:
+    @pytest.fixture
+    def services(self) -> dict[str, Mock]:
+        services = {
+            "domains_service": Mock(DomainsService),
+            "dnsresource_service": Mock(DNSResourcesService),
+            "dnsdata_service": Mock(DNSDataService),
+            "staticipaddress_service": Mock(StaticIPAddressService),
+            "subnets_service": Mock(SubnetsService),
+        }
+        services["domains_service"].get_by_id.side_effect = lambda id: {
+            0: Domain(id=0, name="test.tld", authoritative=True),
+            1: Domain(id=1, name="foo.test.tld", authoritative=True),
+        }[id]
+        services["dnsdata_service"].exists.return_value = False
+        services[
+            "dnsresource_service"
+        ].get_ips_for_dnsresource.return_value = []
+        return services
+
+    def make_service(
+        self, services: dict[str, Mock]
+    ) -> V3DNSResourceRecordSetsService:
+        return V3DNSResourceRecordSetsService(
+            context=Mock(Context), **services
+        )
+
+    @pytest.mark.parametrize(
+        "dns_record",
+        [
+            GenericDNSRecord(
+                name="foo", rrtype=DNSResourceTypeEnum.A, rrdatas=["10.0.0.1"]
+            ),
+            GenericDNSRecord(
+                name="foo", rrtype=DNSResourceTypeEnum.TXT, rrdatas=["data"]
+            ),
+        ],
+    )
+    async def test_rejects_label_already_served_by_child_apex(
+        self, services: dict[str, Mock], dns_record: GenericDNSRecord
+    ) -> None:
+        dnsresource_service = services["dnsresource_service"]
+        dnsresource_service.get_one.side_effect = [
+            None,
+            DNSResource(id=7, name="@", domain_id=1),
+        ]
+
+        with pytest.raises(AlreadyExistsException) as exc_info:
+            await self.make_service(services).create_dns_records_for_domain(
+                domain_id=0, dns_record=dns_record, user_id=0
+            )
+
+        assert exc_info.value.details[0].message == (
+            "foo.test.tld already has a DNS resource in domain foo.test.tld."
+        )
+        dnsresource_service.get_one.assert_awaited_with(
+            query=QuerySpec(
+                where=DNSResourceClauseFactory.with_fqdn("foo.test.tld")
+            )
+        )
+        dnsresource_service.create.assert_not_called()
+        dnsresource_service.link_ip.assert_not_called()
+        services["staticipaddress_service"].create.assert_not_called()
+        services["dnsdata_service"].create.assert_not_called()
+
+    async def test_rejects_apex_already_served_by_parent_label(
+        self, services: dict[str, Mock]
+    ) -> None:
+        dnsresource_service = services["dnsresource_service"]
+        dnsresource_service.get_one.side_effect = [
+            None,
+            DNSResource(id=7, name="foo", domain_id=0),
+        ]
+
+        with pytest.raises(AlreadyExistsException):
+            await self.make_service(services).create_dns_records_for_domain(
+                domain_id=1,
+                dns_record=GenericDNSRecord(
+                    name="@",
+                    rrtype=DNSResourceTypeEnum.A,
+                    rrdatas=["10.0.0.1"],
+                ),
+                user_id=0,
+            )
+
+        dnsresource_service.get_one.assert_awaited_with(
+            query=QuerySpec(
+                where=DNSResourceClauseFactory.with_fqdn("foo.test.tld")
+            )
+        )
+        dnsresource_service.create.assert_not_called()
+
+    async def test_creates_resource_when_fqdn_is_free(
+        self, services: dict[str, Mock]
+    ) -> None:
+        dnsresource_service = services["dnsresource_service"]
+        dnsresource_service.get_one.side_effect = [None, None]
+
+        await self.make_service(services).create_dns_records_for_domain(
+            domain_id=0,
+            dns_record=GenericDNSRecord(
+                name="foo", rrtype=DNSResourceTypeEnum.TXT, rrdatas=["data"]
+            ),
+            user_id=0,
+        )
+
+        dnsresource_service.create.assert_called_once_with(
+            DNSResourceBuilder(name="foo", domain_id=0)
+        )
+
+    async def test_adding_to_existing_resource_skips_fqdn_check(
+        self, services: dict[str, Mock]
+    ) -> None:
+        dnsresource_service = services["dnsresource_service"]
+        dnsresource_service.get_one.return_value = DNSResource(
+            id=3, name="foo", domain_id=0
+        )
+
+        await self.make_service(services).create_dns_records_for_domain(
+            domain_id=0,
+            dns_record=GenericDNSRecord(
+                name="foo", rrtype=DNSResourceTypeEnum.TXT, rrdatas=["data"]
+            ),
+            user_id=0,
+        )
+
+        dnsresource_service.get_one.assert_awaited_once()
+        services["dnsdata_service"].create.assert_called_once()

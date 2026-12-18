@@ -426,3 +426,36 @@ class TestDomainsApi(ApiCommonTests):
             f"{self.BASE_PATH}/100/rrsets", json=request
         )
         assert response.status_code == 404
+
+    async def test_post_rrsets_for_domain_409_when_fqdn_taken(
+        self,
+        services_mock: Mock,
+        mocked_api_client_user_with_permissions: Callable[..., AsyncClient],
+    ) -> None:
+        client = mocked_api_client_user_with_permissions(
+            MAASResourceEntitlement.CAN_EDIT_GLOBAL_ENTITIES,
+        )
+        message = (
+            "fail.test.tld already has a DNS resource in domain fail.test.tld."
+        )
+        services_mock.v3dnsrrsets.create_dns_records_for_domain.side_effect = (
+            AlreadyExistsException(
+                details=[
+                    BaseExceptionDetail(
+                        type=UNIQUE_CONSTRAINT_VIOLATION_TYPE, message=message
+                    )
+                ]
+            )
+        )
+        request = {
+            "name": "fail",
+            "rrtype": "A",
+            "a_records": [{"address": "10.0.0.1"}],
+        }
+        response = await client.post(
+            f"{self.BASE_PATH}/0/rrsets", json=request
+        )
+        assert response.status_code == 409
+        error_response = ErrorBodyResponse(**response.json())
+        assert error_response.details[0].type == "UniqueConstraintViolation"
+        assert error_response.details[0].message == message

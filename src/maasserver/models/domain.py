@@ -397,15 +397,69 @@ class Domain(CleanSave, TimestampedModel):
         super().save(*args, **kwargs)
         if created:
             self.update_kms_srv()
-        # If there is a DNSResource in our parent domain that matches this
-        # domain name, the migrate the DNSResource to the new domain.
-        parent = Domain.objects.filter(name=".".join(self.name.split(".")[1:]))
-        if parent.exists():
-            me = parent[0].dnsresource_set.filter(name=self.name.split(".")[0])
-            for rr in me:
+            # The new zone takes over the parent's record for its own name as
+            # its apex, so the name keeps resolving. This only happens on
+            # create: on rename, it would hijack an unrelated parent record.
+            for rr in self._get_parent_dnsresources_for_name():
                 rr.name = "@"
                 rr.domain = self
                 rr.save()
+
+    def _get_parent_dnsresources_for_name(self):
+        from maasserver.models.dnsresource import DNSResource
+
+        label, _, parent_name = self.name.partition(".")
+        return DNSResource.objects.filter(domain__name=parent_name, name=label)
+
+    def validate_rename_keeps_dnsresource_fqdns_unique(self):
+        """Reject a rename that makes two DNSResources answer for one FQDN."""
+        from maasserver.models.dnsresource import DNSResource
+
+        if self.id is None:
+            return
+        old_name = (
+            Domain.objects.filter(id=self.id)
+            .values_list("name", flat=True)
+            .first()
+        )
+        if old_name is None or old_name == self.name:
+            return
+        own_resources = DNSResource.objects.filter(domain_id=self.id)
+        if own_resources.filter(name="@").exists():
+            parent_rr = self._get_parent_dnsresources_for_name().first()
+            if parent_rr is not None:
+                raise ValidationError(
+                    {
+                        "name": [
+                            f"{self.name} already has a DNS resource in "
+                            f"domain {parent_rr.domain.name}. Remove or "
+                            "rename it first."
+                        ]
+                    }
+                )
+        renamed_fqdns = [
+            f"{name}.{self.name}"
+            for name in own_resources.exclude(name="@").values_list(
+                "name", flat=True
+            )
+        ]
+        child_apex = (
+            DNSResource.objects.filter(
+                name="@", domain__name__in=renamed_fqdns
+            )
+            .select_related("domain")
+            .first()
+        )
+        if child_apex is not None:
+            raise ValidationError(
+                {
+                    "name": [
+                        f"Domain {child_apex.domain.name} already has an '@' "
+                        "DNS resource, which this domain would duplicate. "
+                        "Remove one of them first."
+                    ]
+                }
+            )
 
     def clean_name(self):
         # Automatically strip any trailing dot from the domain name.
@@ -423,3 +477,4 @@ class Domain(CleanSave, TimestampedModel):
         super().clean(*args, **kwargs)
         self.clean_name()
         self.validate_authority()
+        self.validate_rename_keeps_dnsresource_fqdns_unique()

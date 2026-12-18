@@ -235,6 +235,7 @@ class DomainsHandler(Handler):
         responses={
             200: {"model": DomainResourceRecordSetListResponse},
             404: {"model": NotFoundBodyResponse},
+            409: {"model": ConflictBodyResponse},
             422: {"model": ValidationErrorBodyResponse},
         },
         status_code=200,

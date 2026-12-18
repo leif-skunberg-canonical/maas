@@ -3,7 +3,7 @@
 
 from typing import Type
 
-from sqlalchemy import delete, insert, select, Table
+from sqlalchemy import and_, delete, insert, or_, select, Table
 from sqlalchemy.sql.operators import eq
 
 from maascommon.enums.ipaddress import IpAddressType
@@ -13,6 +13,7 @@ from maasservicelayer.db.tables import (
     DNSDataTable,
     DNSResourceIPAddressTable,
     DNSResourceTable,
+    DomainTable,
     StaticIPAddressTable,
 )
 from maasservicelayer.models.dnsdata import DNSData
@@ -37,6 +38,27 @@ class DNSResourceClauseFactory(ClauseFactory):
     @classmethod
     def with_domain_id(cls, id: int) -> Clause:
         return Clause(condition=eq(DNSResourceTable.c.domain_id, id))
+
+    @classmethod
+    def with_fqdn(cls, fqdn: str) -> Clause:
+        """Resources answering for `fqdn`: a label in the parent domain, or
+        the apex (@) of a domain named `fqdn`."""
+        label, _, parent_name = fqdn.partition(".")
+
+        def in_domain_named(name: str):
+            return DNSResourceTable.c.domain_id.in_(
+                select(DomainTable.c.id).where(DomainTable.c.name == name)
+            )
+
+        return Clause(
+            condition=or_(
+                and_(eq(DNSResourceTable.c.name, "@"), in_domain_named(fqdn)),
+                and_(
+                    eq(DNSResourceTable.c.name, label),
+                    in_domain_named(parent_name),
+                ),
+            )
+        )
 
 
 class DNSResourceRepository(BaseRepository[DNSResource]):

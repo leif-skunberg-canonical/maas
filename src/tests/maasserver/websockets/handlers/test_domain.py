@@ -165,6 +165,18 @@ class TestDomainHandler:
         domain = reload_object(domain)
         assert new_name == domain.name
 
+    def test_update_rejects_rename_onto_parent_record(self):
+        user = factory.make_admin()
+        handler = DomainHandler(user, {}, None)
+        parent = factory.make_Domain()
+        factory.make_DNSResource(name="fail", domain=parent)
+        child = factory.make_Domain(name=f"fail.{parent.name}")
+        factory.make_DNSResource(name="vault", domain=parent)
+        with pytest.raises(HandlerValidationError) as error:
+            handler.update({"id": child.id, "name": f"vault.{parent.name}"})
+        assert "name" in error.value.message_dict
+        assert f"fail.{parent.name}" == reload_object(child).name
+
     def test_update_allows_default_ttl_change(self):
         user = factory.make_admin()
         domain = Domain.objects.get_default_domain()
@@ -657,6 +669,27 @@ class TestDomainHandlerAddressRecords:
 
         assert ["127.0.0.2"] == resource.get_addresses()
 
+    def test_delete_address_rejects_address_of_another_resource(self):
+        user = factory.make_admin()
+        handler = DomainHandler(user, {}, None)
+        domain = factory.make_Domain()
+        resource = factory.make_DNSResource(
+            domain=domain, ip_addresses=["127.0.0.1"]
+        )
+        other = factory.make_DNSResource(
+            domain=domain, ip_addresses=["127.0.0.2"]
+        )
+        with pytest.raises(ValidationError):
+            handler.delete_address_record(
+                {
+                    "domain": domain.id,
+                    "dnsresource_id": resource.id,
+                    "rrdata": "127.0.0.2",
+                }
+            )
+        assert ["127.0.0.1"] == resource.get_addresses()
+        assert ["127.0.0.2"] == other.get_addresses()
+
     def test_add_address_as_non_admin_fails(self):
         user = factory.make_User()
         handler = DomainHandler(user, {}, None)
@@ -732,3 +765,71 @@ class TestDomainHandlerAddressRecords:
         domain = factory.make_Domain()
         with pytest.raises(HandlerPermissionError):
             handler.set_default({"domain": domain.id})
+
+
+@pytest.mark.usefixtures("mock_openfga", "mock_start_workflows")
+class TestDomainHandlerGlueRecords:
+    @pytest.fixture(autouse=True)
+    def _setup(self, maasdb, maas_region_test, factory):
+        self.handler = DomainHandler(factory.make_admin(), {}, None)
+        self.parent = factory.make_Domain()
+        apex = factory.make_DNSResource(
+            name="fail",
+            domain=self.parent,
+            ip_addresses=["127.0.0.1", "127.0.0.2"],
+        )
+        self.child = factory.make_Domain(name=f"fail.{self.parent.name}")
+        self.apex = reload_object(apex)
+
+    def get_parent_row_payload(self, rrdata):
+        rows = self.handler.get({"id": self.parent.id})["rrsets"]
+        matching = [row for row in rows if str(row["rrdata"]) == rrdata]
+        assert 1 == len(matching), rows
+        [row] = matching
+        assert "fail" == row["name"]
+        return {
+            "domain": self.parent.id,
+            "dnsresource_id": row["dnsresource_id"],
+            "rrdata": rrdata,
+        }
+
+    def test_delete_address_from_parent_row_keeps_record_in_child(self):
+        with post_commit_hooks:
+            self.handler.delete_address_record(
+                self.get_parent_row_payload("127.0.0.1")
+            )
+        apex = reload_object(self.apex)
+        assert (self.child, "@") == (apex.domain, apex.name)
+        assert ["127.0.0.2"] == apex.get_addresses()
+        assert not self.parent.dnsresource_set.exists()
+
+    def test_delete_dnsresource_from_parent_row(self):
+        payload = self.get_parent_row_payload("127.0.0.1")
+        del payload["rrdata"]
+        with post_commit_hooks:
+            self.handler.delete_dnsresource(payload)
+        assert reload_object(self.apex) is None
+
+    def test_delete_from_parent_row_checks_permission_on_owning_domain(
+        self, mocker
+    ):
+        payload = self.get_parent_row_payload("127.0.0.1")
+        mocker.patch.object(
+            self.handler.user,
+            "has_perm",
+            side_effect=lambda perm, obj=None: obj == self.parent,
+        )
+        with pytest.raises(HandlerPermissionError):
+            self.handler.delete_dnsresource(payload)
+        with pytest.raises(HandlerPermissionError):
+            self.handler.delete_address_record(payload)
+        assert sorted(["127.0.0.1", "127.0.0.2"]) == sorted(
+            reload_object(self.apex).get_addresses()
+        )
+
+    def test_delete_from_parent_row_fails_for_non_admin(self):
+        payload = self.get_parent_row_payload("127.0.0.1")
+        handler = DomainHandler(factory.make_User(), {}, None)
+        with pytest.raises(HandlerPermissionError):
+            handler.delete_address_record(payload)
+        assert reload_object(self.apex) is not None

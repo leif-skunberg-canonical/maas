@@ -22,6 +22,7 @@ from django.db.models import (
     ManyToManyField,
     PositiveIntegerField,
     PROTECT,
+    Q,
 )
 from django.db.models.query import QuerySet
 
@@ -135,6 +136,15 @@ class DNSResourceManager(Manager, DNSResourceQueriesMixin):
         queryset = DNSResourceQuerySet(self.model, using=self._db)
         return queryset
 
+    def filter_by_fqdn(self, fqdn):
+        """DNSResources answering for `fqdn`: a label in the parent domain,
+        or the apex (@) of a domain named `fqdn`."""
+        label, _, parent_name = fqdn.partition(".")
+        return self.filter(
+            Q(name="@", domain__name=fqdn)
+            | Q(name=label, domain__name=parent_name)
+        )
+
     def get_dnsresource_or_404(self, specifiers, user, perm):
         """Fetch a `Space` by its id.  Raise exceptions if no `Space` with
         this id exists or if the provided user has not the required permission
@@ -242,6 +252,16 @@ class DNSResource(CleanSave, TimestampedModel):
         """Return the name of the dnsresource."""
         return self.name
 
+    def _fqdn_changed(self):
+        if self.id is None:
+            return True
+        stored = (
+            DNSResource.objects.filter(id=self.id)
+            .values_list("name", "domain_id")
+            .first()
+        )
+        return stored != (self.name, self.domain_id)
+
     def clean(self, *args, **kwargs):
         # Avoid recursive imports.
         from maasserver.models.dnsdata import DNSData
@@ -257,6 +277,21 @@ class DNSResource(CleanSave, TimestampedModel):
             if rrset.exists():
                 raise ValidationError(
                     "Labels must be unique within their zone."
+                )
+        # A parent label and a child domain's apex are the same DNS name, so
+        # uniqueness has to hold across domains too. Only checked when the
+        # FQDN changes, so already-conflicting rows can still be cleaned up.
+        if self.name not in (None, "") and self._fqdn_changed():
+            other = (
+                DNSResource.objects.filter_by_fqdn(self.fqdn)
+                .exclude(id=self.id)
+                .select_related("domain")
+                .first()
+            )
+            if other is not None:
+                raise ValidationError(
+                    f"{self.fqdn} already has a DNS resource in domain "
+                    f"{other.domain.name}."
                 )
         # If we have an ip addresses, then we need to have a valid name.
         # TXT records don't require that we have much at all.

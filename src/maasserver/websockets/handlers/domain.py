@@ -104,12 +104,19 @@ class DomainHandler(TimestampedModelHandler, AdminOnlyMixin):
             raise ValidationError(form.errors)
         return self.full_dehydrate(domain)
 
-    def delete_dnsresource(self, params):
-        domain = self._get_domain_or_permission_error(params)
-        dnsresource = DNSResource.objects.get(
-            domain=domain, id=params["dnsresource_id"]
+    def _get_dnsresource_or_permission_error(self, params):
+        # A parent domain lists its child's apex record as glue, so the
+        # resource may belong to a different domain than the one requested.
+        self._get_domain_or_permission_error(params)
+        dnsresource = DNSResource.objects.select_related("domain").get(
+            id=params["dnsresource_id"]
         )
-        dnsresource.delete()
+        if not self.user.has_perm(NodePermission.admin, dnsresource.domain):
+            raise HandlerPermissionError()
+        return dnsresource
+
+    def delete_dnsresource(self, params):
+        self._get_dnsresource_or_permission_error(params).delete()
 
     def create_address_record(self, params):
         domain = self._get_domain_or_permission_error(params)
@@ -181,16 +188,19 @@ class DomainHandler(TimestampedModelHandler, AdminOnlyMixin):
             raise ValidationError(form.errors)
 
     def delete_address_record(self, params):
-        domain = self._get_domain_or_permission_error(params)
-        dnsresource = DNSResource.objects.get(
-            domain=domain, id=params["dnsresource_id"]
-        )
+        dnsresource = self._get_dnsresource_or_permission_error(params)
         ip_addresses = dnsresource.get_addresses()
+        if params["rrdata"] not in ip_addresses:
+            raise ValidationError(
+                f"{params['rrdata']} is not an address of {dnsresource.fqdn}."
+            )
         ip_addresses.remove(params["rrdata"])
         # remove the IP if necessary
         ip = StaticIPAddress.objects.get(ip=params["rrdata"])
         if ip.is_safe_to_delete():
             ip.delete()
+        # Keep the resource in its own domain when deleting via a glue row.
+        params["domain"] = dnsresource.domain_id
         params["ip_addresses"] = " ".join(ip_addresses)
         form = DNSResourceForm(
             data=params, user=self.user, instance=dnsresource

@@ -19,6 +19,7 @@ from maasservicelayer.db.repositories.staticipaddress import (
     StaticIPAddressClauseFactory,
 )
 from maasservicelayer.exceptions.catalog import (
+    AlreadyExistsException,
     BadRequestException,
     BaseExceptionDetail,
     NotFoundException,
@@ -27,6 +28,7 @@ from maasservicelayer.exceptions.catalog import (
 from maasservicelayer.exceptions.constants import (
     INVALID_ARGUMENT_VIOLATION_TYPE,
     UNEXISTING_RESOURCE_VIOLATION_TYPE,
+    UNIQUE_CONSTRAINT_VIOLATION_TYPE,
 )
 from maasservicelayer.models.dnsresourcerecordsets import GenericDNSRecord
 from maasservicelayer.models.dnsresources import DNSResource
@@ -135,6 +137,8 @@ class V3DNSResourceRecordSetsService(Service):
                 )
             )
         )
+        if dns_resource is None:
+            await self._ensure_fqdn_is_free(dns_record.name, domain)
 
         if dns_record.rrtype in (
             DNSResourceTypeEnum.A,
@@ -150,6 +154,29 @@ class V3DNSResourceRecordSetsService(Service):
             await self._create_dnsdata_records_for_domain(
                 dns_record=dns_record, domain=domain, dns_resource=dns_resource
             )
+
+    async def _ensure_fqdn_is_free(self, name: str, domain: Domain) -> None:
+        # A parent label and a child domain's apex are the same DNS name;
+        # two resources answering for it break listing and deletion.
+        fqdn = domain.name if name == "@" else f"{name}.{domain.name}"
+        other = await self.dnsresource_service.get_one(
+            query=QuerySpec(where=DNSResourceClauseFactory.with_fqdn(fqdn))
+        )
+        if other is None:
+            return
+        other_domain = await self.domains_service.get_by_id(other.domain_id)
+        assert other_domain is not None
+        raise AlreadyExistsException(
+            details=[
+                BaseExceptionDetail(
+                    type=UNIQUE_CONSTRAINT_VIOLATION_TYPE,
+                    message=(
+                        f"{fqdn} already has a DNS resource in domain "
+                        f"{other_domain.name}."
+                    ),
+                )
+            ]
+        )
 
     async def _create_a_aaaa_records_for_domain(
         self,

@@ -8,7 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from maasservicelayer.builders.dnsresources import DNSResourceBuilder
 from maasservicelayer.context import Context
-from maasservicelayer.db.repositories.dnsresources import DNSResourceRepository
+from maasservicelayer.db.filters import QuerySpec
+from maasservicelayer.db.repositories.dnsresources import (
+    DNSResourceClauseFactory,
+    DNSResourceRepository,
+)
 from maasservicelayer.models.dnsresources import DNSResource
 from maasservicelayer.models.staticipaddress import StaticIPAddress
 from tests.fixtures.factories.dnsdata import create_test_dnsdata_entry
@@ -97,6 +101,51 @@ class TestDNSResourceRepository(RepositoryCommonTests[DNSResource]):
         assert {dnsresource.id for dnsresource in dnsresources} == {
             dnsresource.id for dnsresource in result
         }
+
+    async def test_with_fqdn_matches_parent_label_and_child_apex(
+        self, repository_instance: DNSResourceRepository, fixture: Fixture
+    ) -> None:
+        parent = await create_test_domain_entry(fixture, name="test.tld")
+        child = await create_test_domain_entry(fixture, name="fail.test.tld")
+        other = await create_test_domain_entry(fixture, name="other.tld")
+        other_child = await create_test_domain_entry(
+            fixture, name="fail.other.tld"
+        )
+        parent_label = await create_test_dnsresource_entry(
+            fixture, parent, name="fail"
+        )
+        child_apex = await create_test_dnsresource_entry(
+            fixture, child, name="@"
+        )
+        for domain, name in (
+            (parent, "@"),
+            (parent, "vault"),
+            (child, "www"),
+            (other, "fail"),
+            (other_child, "@"),
+        ):
+            await create_test_dnsresource_entry(fixture, domain, name=name)
+
+        result = await repository_instance.get_many(
+            query=QuerySpec(
+                where=DNSResourceClauseFactory.with_fqdn("fail.test.tld")
+            )
+        )
+
+        assert {parent_label.id, child_apex.id} == {r.id for r in result}
+
+    async def test_with_fqdn_for_top_level_domain_matches_only_apex(
+        self, repository_instance: DNSResourceRepository, fixture: Fixture
+    ) -> None:
+        tld = await create_test_domain_entry(fixture, name="tld")
+        apex = await create_test_dnsresource_entry(fixture, tld, name="@")
+        await create_test_dnsresource_entry(fixture, tld, name="tld")
+
+        result = await repository_instance.get_many(
+            query=QuerySpec(where=DNSResourceClauseFactory.with_fqdn("tld"))
+        )
+
+        assert [apex.id] == [r.id for r in result]
 
     async def test_get_dnsresources_for_ip(
         self, repository_instance: DNSResourceRepository, fixture: Fixture
